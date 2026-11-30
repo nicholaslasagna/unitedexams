@@ -7,6 +7,7 @@ import { memoryQuestions, virtualMemoryQuestions } from "./ch7-8";
 import { networkSecurityQuestions, storageQuestions } from "./ch9-10";
 import { operatingSystemsFinalQuizSets } from "./index";
 import { MOCK_REFERENCE_STRING, operatingSystemsFinalMock as mock, TOPIC_LIST } from "./mock-exam";
+import { operatingSystemsTrueFinal as trueFinal, operatingSystemsTrueFinalPartA as partA, operatingSystemsTrueFinalPartB as partB } from "./true-final";
 
 const chapters = [
   { chapter: 7, questions: memoryQuestions },
@@ -38,6 +39,7 @@ const expectFill = (id: string, answer: number | string) =>
 // Source decks and their length, so a citation cannot point past the end.
 const decks: Record<string, { unit: "slide" | "PDF page"; pages: number }> = {
   "Ch3 Process.pdf": { unit: "PDF page", pages: 66 },
+  "Ch6 Synchronization.pdf": { unit: "PDF page", pages: 60 },
   "Ch7 Memory.pptx": { unit: "slide", pages: 42 },
   "Ch8 Virtual Memory.pdf": { unit: "PDF page", pages: 26 },
   "Ch9 Storage.pdf": { unit: "PDF page", pages: 65 },
@@ -72,7 +74,7 @@ const deckCitations = (q: Question) =>
 describe("Operating Systems final study sets", () => {
   it("registers the complete review, the mock, four chapter quizzes and written practice on the course", () => {
     const registered = getCourseQuizSets("operating-systems");
-    expect(operatingSystemsFinalQuizSets).toHaveLength(7);
+    expect(operatingSystemsFinalQuizSets).toHaveLength(8);
     for (const item of operatingSystemsFinalQuizSets) {
       expect(registered.find((candidate) => candidate.id === item.id)).toEqual(item);
       expect(item.courseId).toBe("operating-systems");
@@ -107,7 +109,7 @@ describe("Operating Systems final study sets", () => {
   });
 
   it("cites only real pages of the supplied decks", () => {
-    for (const q of bank) {
+    for (const q of [...bank, ...trueFinal.questions]) {
       expect(q.references?.length, q.id).toBeGreaterThan(0);
       for (const reference of q.references ?? []) {
         expect(reference, q.id).toMatch(/^(Ch\d+ [\w ]+\.(pdf|pptx), (slides?|PDF pages?) |Assignment [45], Q|Class (review )?notes)/);
@@ -391,5 +393,118 @@ describe("the final mock", () => {
     expect(lq3).toContain(`**kd = ${kd}**`);
     expect(lq3).toContain(`= **${cipher}**`);
     expect(modPow(cipher, kd, 55)).toBe(8);
+  });
+});
+
+describe("OS True Final", () => {
+  // Every exercise slide in the chapter 6-10 decks, by whether it offers answer choices.
+  const choiceExercises: Record<string, number[]> = {
+    "Ch6 Synchronization.pdf": [5, 9, 10, 19, 23, 24, 33, 34, 35, 48, 49, 57, 58, 59],
+    "Ch7 Memory.pptx": [10, 15, 16, 27, 28, 29, 40, 41, 42],
+    "Ch8 Virtual Memory.pdf": [6, 7, 15, 16, 17],
+    "Ch9 Storage.pdf": [5, 6, 11, 12, 13, 18, 19, 20, 30, 41, 42, 46, 55],
+    "Ch10 Network Security.pdf": [6, 7, 10, 11, 18, 19, 28, 29]
+  };
+  // Exercises without choices, and every question the lecture slides pose.
+  const openSlideQuestions: Record<string, number[]> = {
+    "Ch6 Synchronization.pdf": [14, 45], // expected output; what is the problem with this algorithm
+    "Ch7 Memory.pptx": [13, 30], // how to satisfy a request of size n; exercise 4
+    "Ch8 Virtual Memory.pdf": [10, 18, 22, 24, 26], // page not in memory; no free frame; how many faults; how to implement LRU; exercise
+    "Ch9 Storage.pdf": [35, 47], // how to implement free-space list; how does the processor give commands
+    "Ch10 Network Security.pdf": [12] // the three design questions
+  };
+  const pagesCited = (list: Question[]) => new Set(list.flatMap((q) => deckCitations(q).map(({ deck, page }) => `${deck}#${page}`)));
+
+  it("is registered as 'OS True Final' and sits in order with answers hidden, over two hours", () => {
+    expect(trueFinal.title).toBe("OS True Final");
+    expect(getCourseQuizSets("operating-systems").find((s) => s.id === trueFinal.id)).toEqual(trueFinal);
+    expect(trueFinal.questions).toEqual([...partA, ...partB]);
+    expect(trueFinal.fixedOrder).toBe(true);
+    expect(trueFinal.mode).toBe("exam");
+    expect(trueFinal.isExamSimulation).toBe(false);
+    expect(trueFinal.questionCountTarget).toBe(trueFinal.questions.length);
+    expect(trueFinal.timerDefaultMinutes).toBe(120);
+    expect(new Set(trueFinal.questions.map((q) => q.id)).size).toBe(trueFinal.questions.length);
+  });
+
+  it("is mostly multiple choice: Part A is all choice questions, Part B all written", () => {
+    expect(partA.every((q) => q.type === "single" || q.type === "multi")).toBe(true);
+    expect(partB.every((q) => q.type === "free")).toBe(true);
+    expect(partA.length).toBeGreaterThan(partB.length * 2);
+  });
+
+  it("has exactly one Part A question for every exercise slide with choices — none missed", () => {
+    const expected = Object.values(choiceExercises).flat().length;
+    expect(partA).toHaveLength(expected);
+    const cited = pagesCited(partA);
+    for (const [deck, pages] of Object.entries(choiceExercises)) {
+      for (const page of pages) expect(cited, `${deck}, page ${page}`).toContain(`${deck}#${page}`);
+    }
+    for (const q of partA) {
+      expect(q.tags, q.id).toContain("slide-exercise");
+      expect(deckCitations(q).every(({ deck }) => deck in choiceExercises), `${q.id} cites a chapter 6-10 deck`).toBe(true);
+    }
+  });
+
+  it("answers every question the slides ask without choices in Part B", () => {
+    const cited = pagesCited(partB);
+    for (const [deck, pages] of Object.entries(openSlideQuestions)) {
+      for (const page of pages) expect(cited, `${deck}, page ${page}`).toContain(`${deck}#${page}`);
+    }
+    for (const q of partB) {
+      expect(q.sampleAnswer?.trim().length, q.id).toBeGreaterThan(80);
+      expect(q.walkthroughSteps?.length, q.id).toBeGreaterThanOrEqual(3);
+      expect(deckCitations(q).length, q.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("marks the chapter 6 slide answers the textbook gives", () => {
+    const keyed: Record<string, string> = {
+      "os-tf-c6-01": "results when several threads try to access and modify the same data concurrently",
+      "os-tf-c6-02": "critical section",
+      "os-tf-c6-03": "atomicity",
+      "os-tf-c6-04": "flag[i]",
+      "os-tf-c6-05": "executes as a single, uninterruptible unit",
+      "os-tf-c6-06": "True",
+      "os-tf-c6-07": "is essentially an integer variable",
+      "os-tf-c6-08": "Waiting queues",
+      "os-tf-c6-09": "True",
+      "os-tf-c6-10": "It ensures mutual exclusion.",
+      "os-tf-c6-11": "2",
+      "os-tf-c6-12": "at the user level or inside the operating system kernel",
+      "os-tf-c6-13": "False",
+      "os-tf-c6-14": "signals one thread waiting on the condition variable, but does not release the mutex lock."
+    };
+    for (const [id, text] of Object.entries(keyed)) {
+      const q = partA.find((entry) => entry.id === id)!;
+      expect(gradeQuestion(q, [q.options!.indexOf(text)]), id).toBe(true);
+    }
+  });
+
+  it("recomputes the slide calculations in Part B", () => {
+    const written = (id: string) => partB.find((q) => q.id === id)!.sampleAnswer!;
+    const refs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1];
+    const replacement = written("os-tf-b-c8-03");
+    for (const policy of ["FIFO", "LRU", "OPT"] as const) {
+      expect(replacement).toContain(`${policy}: **${pageFaults(refs, 3, policy)} faults.**`);
+    }
+    // Every row of the trace table records a fault exactly when the simulator does.
+    const rows = replacement.split("\n").filter((line) => /^\| \d+ \|/.test(line)).map((line) => line.split("|").map((cell) => cell.trim()));
+    expect(rows).toHaveLength(refs.length);
+    (["FIFO", "LRU", "OPT"] as const).forEach((policy, column) => {
+      rows.forEach((row, i) => {
+        const faultedHere = pageFaults(refs.slice(0, i + 1), 3, policy) > pageFaults(refs.slice(0, i), 3, policy);
+        expect(row[3 + column] !== "hit", `${policy} row ${i + 1}`).toBe(faultedHere);
+        if (faultedHere) expect(row[3 + column].split(" ").map(Number), `${policy} row ${i + 1}`).toContain(refs[i]);
+      });
+    });
+    const address = written("os-tf-b-c7-02");
+    expect(address).toContain(`**${Math.log2(8 * 1024)} bits**`);
+    expect(address).toContain(`**0x${(0xaef9 >> 8).toString(16).toUpperCase()}**`);
+    expect(address).toContain(`**0x${(0xaef9 & 0xff).toString(16).toUpperCase()}**`);
+    expect(address).toContain(`Page number **${Math.floor(1000 / 256)}**, offset **${1000 % 256}**`);
+    const tlb = written("os-tf-b-c7-03");
+    expect(tlb).toContain(`**${0.8 * 10 + 0.2 * 20} ns**`);
+    expect(tlb).toContain(`**${tlbEat(0.9, 15, 85)} ns**`);
   });
 });

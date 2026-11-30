@@ -2,6 +2,7 @@ import type { QuizSet } from "@/lib/types";
 import { memoryQuestions, virtualMemoryQuestions } from "./ch7-8";
 import { networkSecurityQuestions, storageQuestions } from "./ch9-10";
 import { operatingSystemsFinalMock } from "./mock-exam";
+import { operatingSystemsTrueFinal } from "./true-final";
 
 const chapters = [
   { chapter: 7, title: "Main Memory", questions: memoryQuestions },
@@ -27,6 +28,7 @@ const fullBank = chapters.flatMap(({ questions }) => questions);
 const writtenCount = fullBank.filter((question) => question.type === "free").length;
 
 export const operatingSystemsFinalQuizSets: QuizSet[] = [
+  operatingSystemsTrueFinal,
   {
     id: "os-final-complete-review",
     courseId: "operating-systems",

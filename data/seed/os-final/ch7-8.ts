@@ -160,9 +160,9 @@ export const memoryQuestions: Question[] = [
   },
   {
     id: "os-fin-c7-21", type: "single",
-    prompt: "Which of the following statements is true with respect to hashed page tables?",
-    options: ["They only work for sparse address spaces.", "The whole virtual address is used to hash into the hash table.", "They are a common approach for handling address spaces larger than 32 bits.", "Hash table collisions do not occur because of the importance of paging."], correct: [2],
-    explanation: "Hashed page tables are common for address spaces larger than 32 bits. The value hashed is the virtual PAGE NUMBER, not the whole address, and collisions do occur — that is why each slot holds a chain.",
+    prompt: "Which of the following statements are true with respect to hashed page tables?",
+    options: ["They only work for sparse address spaces.", "The virtual address is used to hash into the hash table.", "A common approach for handling address spaces larger than 32 bits.", "Hash table collisions do not occur because of the importance of paging."], correct: [2],
+    explanation: "C: hashed page tables are common for address spaces larger than 32 bits. B is the trap — the slide says the hash value is the virtual PAGE NUMBER, not the whole virtual address. Collisions do occur, which is why each slot holds a chain.",
     references: ["Ch7 Memory.pptx, slides 37-38, 42"], tags: ["chapter-7", "page-table-structure", "slide-exercise"]
   },
   {
