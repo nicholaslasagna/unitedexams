@@ -75,7 +75,13 @@ export function Markdown({
         rehypePlugins={[rehypeKatex, rehypeHighlight]}
         components={{
           h2: ({ children }) => <h2 id={slug(flattenText(children))}>{children}</h2>,
-          h3: ({ children }) => <h3 id={slug(flattenText(children))}>{children}</h3>
+          h3: ({ children }) => <h3 id={slug(flattenText(children))}>{children}</h3>,
+          // A wide table (a timing diagram, reservation stations) scrolls instead of being clipped by its card.
+          table: ({ children }) => (
+            <div className="markdown-table-scroll">
+              <table>{children}</table>
+            </div>
+          )
         }}
       >
         {processedContent}

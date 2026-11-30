@@ -595,8 +595,12 @@ html[data-reduce-motion="on"] .course-marquee-track {
   margin: 0.8rem 0 1rem 0.9rem;
 }
 
+.markdown .markdown-table-scroll {
+  @apply my-4 max-w-full overflow-x-auto;
+}
+
 .markdown table {
-  @apply my-4 w-full border-collapse overflow-hidden rounded-xl border border-borderc;
+  @apply w-full border-collapse overflow-hidden rounded-xl border border-borderc;
 }
 
 .markdown th,
