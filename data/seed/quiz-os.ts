@@ -1,5 +1,6 @@
 import type { QuizSet } from "@/lib/types";
 import { operatingSystemsExam1QuizSets } from "./os-exam1";
+import { operatingSystemsFinalQuizSets } from "./os-final";
 
 /**
  * Operating Systems (CS-4352) — Fall 2026.
@@ -9,6 +10,7 @@ import { operatingSystemsExam1QuizSets } from "./os-exam1";
  * systems.
  */
 export const operatingSystemsQuizSets: QuizSet[] = [
+  ...operatingSystemsFinalQuizSets,
   ...operatingSystemsExam1QuizSets,
   {
     id: "os-processes-scheduling",
