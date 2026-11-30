@@ -895,12 +895,12 @@ const b5: Question = {
   tags: ["vector"]
 };
 
-const tomasuloTable = (rows: Array<[string, string, string, string, string, string, string, string]>) => md(
+export const tomasuloTable = (rows: Array<[string, string, string, string, string, string, string, string]>) => md(
   "| Name | Busy | Op | Vj | Vk | Qj | Qk | A |",
   "|---|---|---|---|---|---|---|---|",
   ...rows.map((row) => `| ${row.join(" | ")} |`)
 );
-const idle = (name: string): [string, string, string, string, string, string, string, string] => [name, "no", "", "", "", "", "", ""];
+export const idle = (name: string): [string, string, string, string, string, string, string, string] => [name, "no", "", "", "", "", "", ""];
 
 const b6: Question = {
   id: "ca-mle-b6",

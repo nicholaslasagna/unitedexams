@@ -4,6 +4,7 @@ import { summarizeAttempt } from "@/features/quiz/engine";
 import type { Question } from "@/lib/types";
 import { computerArchitectureMastersQuizSets } from "./index";
 import { B1_CODE, B3_ADDRESSES, B4_CODE, mastersLevelExam as exam } from "./masters-exam";
+import { B1B_CODE, B1B_REORDERED, B3B_ADDRESSES, B4B_CODE, mastersLevelExamVersionB as examB } from "./version-b";
 
 /**
  * The Masters Level Exam: its format, and every worked answer re-derived
@@ -12,7 +13,7 @@ import { B1_CODE, B3_ADDRESSES, B4_CODE, mastersLevelExam as exam } from "./mast
  */
 
 const q = (id: string): Question => {
-  const found = exam.questions.find((entry) => entry.id === id);
+  const found = [...exam.questions, ...examB.questions].find((entry) => entry.id === id);
   if (!found) throw new Error(`missing ${id}`);
   return found;
 };
@@ -32,7 +33,7 @@ const reg = (name: string) => {
   if (index < 0) throw new Error(`unknown register ${n}`);
   return index;
 };
-const isReg = (token: string) => /^(x\d+|zero|ra|sp|gp|tp|fp|[ast]\d+)$/.test(token.trim());
+const isReg = (token: string) => /^(x\d+|f\d+|zero|ra|sp|gp|tp|fp|[ast]\d+)$/.test(token.trim());
 
 interface Instr { op: string; args: string[] }
 /** Strips comments, "I3:" numbering and labels; returns instructions and label positions. */
@@ -85,6 +86,7 @@ function run(source: string, setup: { regs?: Record<string, number>; mem?: Map<n
       case "addi": write(args[0], read(args[1]) + immediate(args[2])); break;
       case "add": write(args[0], read(args[1]) + read(args[2])); break;
       case "sub": write(args[0], read(args[1]) - read(args[2])); break;
+      case "mul": write(args[0], Math.imul(read(args[1]), read(args[2]))); break;
       case "slli": write(args[0], read(args[1]) << immediate(args[2])); break;
       case "lw": {
         const { imm, base } = memOperand(args[1]);
@@ -138,6 +140,18 @@ function decodeR(word: number) {
   return `${names[`${f.funct7}/${f.funct3}`]} ${ABI[f.rd]}, ${ABI[f.rs1]}, ${ABI[f.rs2]}`;
 }
 
+const encodeBranch = (funct3: number, rs1: number, rs2: number, offset: number) => {
+  const o = offset & 0x1fff;
+  return ((((o >> 12) & 1) << 31) | (((o >> 5) & 0x3f) << 25) | (rs2 << 20) | (rs1 << 15) | (funct3 << 12) |
+    (((o >> 1) & 0xf) << 8) | (((o >> 11) & 1) << 7) | 0x63) >>> 0;
+};
+function decodeLoad(word: number) {
+  if ((word & 0x7f) !== 0x03) throw new Error("not a load");
+  const names = ["lb", "lh", "lw", "ld", "lbu", "lhu", "lwu"];
+  const imm = word >> 20; // arithmetic shift sign-extends the 12-bit immediate
+  return `${names[(word >>> 12) & 7]} ${ABI[(word >>> 7) & 31]}, ${imm}(${ABI[(word >>> 15) & 31]})`;
+}
+
 // ── Pipeline model, following the class's conventions ───────────────────────
 
 interface PipeInstr { dest?: string; exUses: string[]; memUses: string[]; isLoad: boolean }
@@ -145,7 +159,8 @@ function pipeInstr(text: string): PipeInstr {
   const [{ op, args }] = parseProgram(text).instrs;
   if (op === "lw") return { dest: args[0], exUses: [memOperand(args[1]).base], memUses: [], isLoad: true };
   if (op === "sw") return { exUses: [memOperand(args[1]).base], memUses: [args[0]], isLoad: false };
-  return { dest: args[0], exUses: args.slice(1).filter(isReg), memUses: [], isLoad: false };
+  if (op.startsWith("b")) return { exUses: args.slice(0, 2).filter((r) => isReg(r) && r !== "zero"), memUses: [], isLoad: false };
+  return { dest: args[0], exUses: args.slice(1).filter((r) => isReg(r) && r !== "zero"), memUses: [], isLoad: false };
 }
 const producer = (code: PipeInstr[], k: number, r: string) => {
   for (let p = k - 1; p >= 0; p--) if (code[p].dest === r) return p;
@@ -187,14 +202,16 @@ const timingRows = (table: string) =>
 
 // ── Cache model: lowest free way first, LRU replacement ───────────────────────
 
-function cacheTable(addresses: number[], blocks: number, ways: number) {
+function cacheTable(addresses: number[], blocks: number, ways: number, options: { addressBits?: number; words?: number; policy?: "LRU" | "FIFO" } = {}) {
+  const { addressBits = 10, words = 1, policy = "LRU" } = options;
+  const offsetBits = 2 + Math.log2(words);
   const sets = blocks / ways;
   const indexBits = Math.log2(sets);
-  const tagBits = 10 - 2 - indexBits;
+  const tagBits = addressBits - offsetBits - indexBits;
   const lines = Array.from({ length: sets }, () => Array<number | null>(ways).fill(null));
   const used = Array.from({ length: sets }, () => Array<number>(ways).fill(0));
   return addresses.map((address, time) => {
-    const block = address >> 2;
+    const block = address >> offsetBits;
     const index = block & (sets - 1);
     const tag = block >> indexBits;
     let way = lines[index].indexOf(tag);
@@ -203,8 +220,10 @@ function cacheTable(addresses: number[], blocks: number, ways: number) {
       way = lines[index].indexOf(null);
       if (way < 0) way = used[index].indexOf(Math.min(...used[index]));
       lines[index][way] = tag;
+      used[index][way] = time + 1;
+    } else if (policy === "LRU") {
+      used[index][way] = time + 1;
     }
-    used[index][way] = time + 1;
     return {
       index: index.toString(2).padStart(indexBits, "0"),
       tag: tag.toString(2).padStart(tagBits, "0"),
@@ -219,12 +238,12 @@ function cacheTable(addresses: number[], blocks: number, ways: number) {
 function dependences(lines: string[]) {
   const code = lines.map((line) => {
     const [{ op, args }] = parseProgram(line).instrs;
-    if (op === "lw") return { def: args[0], uses: [memOperand(args[1]).base] };
-    if (op === "sw") return { def: undefined, uses: [args[0], memOperand(args[1]).base] };
+    if (op === "lw" || op === "fld") return { def: args[0], uses: [memOperand(args[1]).base] };
+    if (op === "sw" || op === "fsd") return { def: undefined, uses: [args[0], memOperand(args[1]).base] };
     if (op.startsWith("b")) return { def: undefined, uses: args.slice(0, 2) };
     return { def: args[0], uses: args.slice(1).filter(isReg) };
   });
-  const relevant = (r: string) => r !== "zero";
+  const relevant = (r: string) => r !== "zero" && r !== "x0";
   const raw: string[] = [];
   const war: string[] = [];
   const waw: string[] = [];
@@ -280,8 +299,8 @@ describe("the paper", () => {
     const sets = getCourseQuizSets("computer-architecture");
     expect(sets.find((set) => set.id === exam.id)).toEqual(exam);
     const exams = sets.filter((set) => set.mode === "exam" || set.isExamSimulation);
-    expect(exams[0].id).toBe(exam.id);
-    expect(computerArchitectureMastersQuizSets).toContain(exam);
+    expect(exams.slice(0, 2).map((set) => set.id)).toEqual([exam.id, examB.id]);
+    expect(computerArchitectureMastersQuizSets).toEqual([exam, examB]);
   });
 
   it("is Section A (six 3-mark questions) then Section B (six 4-mark questions), in order", () => {
@@ -540,5 +559,191 @@ describe("Section B answers, recomputed", () => {
     expect(cycleBlocks[1]).toMatch(/\| Mult1 \| yes \| fmul\.d \| {2}\| Regs\[f4\] \| Load1 \|/);
     expect(cycleBlocks[2]).toMatch(/\| Store1 \| yes \| fsd \| Regs\[x12\] \| {2}\| {2}\| Mult1 \| 16 \|/);
     expect(cycleBlocks[2]).toMatch(/\| Mult1 \| yes \| fmul\.d \| Mem\[32 \+ Regs\[x12\]\] \| Regs\[f4\] \| {2}\| {2}\|/);
+  });
+});
+
+// ══ Version B ═════════════════════════════════════════════════════════════════
+
+describe("Version B: the paper", () => {
+  it("is Section A then Section B, 3 and 4 marks, two hours, answers hidden", () => {
+    expect(examB.title).toBe("Masters Level Exam — Version B");
+    expect(examB.questions.map((entry) => entry.id)).toEqual(
+      ["a1", "a2", "a3", "a4", "a5", "a6", "b1", "b2", "b3", "b4", "b5", "b6"].map((slot) => `ca-mlb-${slot}`)
+    );
+    examB.questions.forEach((entry, i) => expect(entry.points, entry.id).toBe(i < 6 ? 3 : 4));
+    expect([examB.timerDefaultMinutes, examB.mode, examB.isExamSimulation, examB.fixedOrder]).toEqual([120, "exam", false, true]);
+    expect(getCourseQuizSets("computer-architecture").find((set) => set.id === examB.id)).toEqual(examB);
+  });
+
+  it("gives every question a ten-mark scheme, a model answer, hints and a walkthrough", () => {
+    for (const entry of examB.questions) {
+      expect(entry.type, entry.id).toBe("free");
+      expect(entry.rubric?.reduce((sum, item) => sum + item.marks, 0), entry.id).toBe(10);
+      expect(entry.sampleAnswer!.length, entry.id).toBeGreaterThan(400);
+      expect(entry.hintSteps?.length, entry.id).toBeGreaterThan(0);
+      expect(entry.walkthroughSteps?.length, entry.id).toBeGreaterThanOrEqual(3);
+    }
+    const order = examB.questions.map((entry) => entry.id);
+    const all = Object.fromEntries(examB.questions.map((entry) => [entry.id, entry.rubric!.map((_, i) => i)]));
+    expect(summarizeAttempt({ quiz: examB, selectedByQuestion: {}, rubricByQuestion: all, order, timeSpentSeconds: 0 }).score).toBe(100);
+  });
+
+  it("asks different questions from Version A", () => {
+    const prompts = new Set(exam.questions.map((entry) => entry.prompt));
+    examB.questions.forEach((entry) => expect(prompts.has(entry.prompt), entry.id).toBe(false));
+    expect(JSON.stringify(examB)).not.toMatch(/texas tech|morshed|R1\d{7}|Lasagna/i);
+  });
+});
+
+describe("Version B answers, recomputed", () => {
+  it("A2: average CPI, the improved divide, CPU time", () => {
+    const text = sample("ca-mlb-a2");
+    const before = 0.08 * 15 + 0.92 * 1.4;
+    const after = before - 0.02 * 30 + 0.02 * 20;
+    expect(text).toContain(`**${before.toFixed(3)}**`);
+    expect(text).toContain(`**${after.toFixed(3)}**`);
+    expect(text).toContain(`**${(before / after).toFixed(3)}**`);
+    expect(text).toContain(`**${((2e9 * before) / 2.5e9).toFixed(4)} s**`);
+    expect(text).toContain(`**${((2e9 * after) / 2.5e9).toFixed(4)} s**`);
+  });
+
+  it("A3: lui/addi load 0x10A3_FC88 and the while loop matches the C", () => {
+    const base = 0x10a3fc88;
+    const source = codeBlocks(sample("ca-mlb-a3"))[0];
+    const [setUpper, setLower] = parseProgram(source).instrs;
+    expect(((immediate(setUpper.args[1]) << 12) + immediate(setLower.args[2])) >>> 0).toBe(base);
+    for (const [start, a] of [[0, 20], [3, 15], [5, -1]]) {
+      const values = [1, 4, 9, 7, 12, 30, 2, 25, 40, 50, 60];
+      const mem = new Map(values.map((value, i) => [base + 4 * i, value]));
+      const expected = [...values];
+      let i = start;
+      while (expected[i] < a) {
+        expected[i] = expected[i] + i;
+        i++;
+      }
+      const result = run(source, { regs: { s3: start, s4: a }, mem });
+      expect(result.reg("s3"), `final i from ${start}`).toBe(i);
+      expected.forEach((value, k) => expect(result.mem.get(base + 4 * k), `A[${k}]`).toBe(value));
+    }
+  });
+
+  it("A4: branch offsets from the label address, both encodings, and the load decode", () => {
+    const text = sample("ca-mlb-a4");
+    const { instrs, labels } = parseProgram(codeBlocks(q("ca-mlb-a4").prompt)[0]);
+    const at = (index: number) => 0x00400120 + 4 * index;
+    const beq = instrs.findIndex((i) => i.op === "beq");
+    const bne = instrs.findIndex((i) => i.op === "bne");
+    const beqWord = encodeBranch(0, reg(instrs[beq].args[0]), reg(instrs[beq].args[1]), at(labels.done) - at(beq));
+    const bneWord = encodeBranch(1, reg(instrs[bne].args[0]), reg(instrs[bne].args[1]), at(labels.loop) - at(bne));
+    expect(at(labels.done) - at(beq)).toBe(12);
+    expect(at(labels.loop) - at(bne)).toBe(-20);
+    for (const word of [beqWord, bneWord]) {
+      expect(text).toContain(`**${hexWord(word)}**`);
+      expect(text).toContain(word.toString(2).padStart(32, "0").match(/.{4}/g)!.join(" "));
+    }
+    expect(text).toContain(`**${decodeLoad(0xff46a483)}**`);
+  });
+
+  it("A5: two-level AMAT", () => {
+    expect(sample("ca-mlb-a5")).toContain(`**${1 + 0.05 * (10 + 0.2 * 100)} CC**`);
+  });
+
+  it("A6: offsets, increments, renaming and stall counts", () => {
+    const [original] = codeBlocks(q("ca-mlb-a6").prompt);
+    const [unrolled, scheduled] = codeBlocks(sample("ca-mlb-a6"));
+    expect(cycles(original)).toBe(10);
+    expect(cycles(scheduled)).toBe(19);
+    const { instrs } = parseProgram(unrolled);
+    expect(instrs.filter((i) => i.op === "fld").map((i) => memOperand(i.args[1]).imm)).toEqual([0, 8, 16, 24, 32, 40, 48, 56]);
+    expect(instrs.filter((i) => i.op === "fsd").map((i) => memOperand(i.args[1]).imm)).toEqual([0, 8, 16, 24]);
+    expect(instrs.filter((i) => i.op === "addi").map((i) => i.args.join(","))).toEqual(["x8,x8,64", "x9,x9,32"]);
+    const destinations = instrs.filter((i) => /^f(ld|add)/.test(i.op)).map((i) => i.args[0]);
+    expect(new Set(destinations).size).toBe(destinations.length);
+    const key = (i: Instr) => `${i.op} ${i.args.join(",")}`;
+    expect(parseProgram(scheduled).instrs.map(key).sort()).toEqual(instrs.map(key).sort());
+  });
+
+  it("B1: hazard types, and 16 / 11 / 10 clock cycles from simulating the pipeline", () => {
+    const text = sample("ca-mlb-b1");
+    const original = B1B_CODE.map(pipeInstr);
+    const reordered = B1B_REORDERED.map((i) => original[i]);
+    const [, partI, partII, partIII] = text.split(/\*\*c\)\((?:i|ii|iii)\)/);
+    const expectTable = (part: string, timing: Timing[], total: number) => {
+      expect(timing[timing.length - 1].WB).toBe(total);
+      const rows = timingRows(part);
+      expect(rows).toHaveLength(6);
+      rows.forEach((row, k) => {
+        expect({ IF: row.IF, ID: row.ID, EX: row.EX, MEM: row.MEM, WB: row.WB }, row.label).toEqual(timing[k]);
+        expect(Number(row.note), `${row.label} stalls`).toBe(timing[k].ID - timing[k].IF - 1);
+      });
+      expect(part).toContain(`**${total} CC**`);
+    };
+    expectTable(partI, schedule(original, false), 16);
+    expectTable(partII, schedule(original, true), 11);
+    expectTable(partIII, schedule(reordered, true), 10);
+    // The reordered table lists the instructions in the reordered order.
+    expect(timingRows(partIII).map((row) => row.label.split(" ")[0])).toEqual(B1B_REORDERED.map((i) => `I${i + 1}`));
+
+    const hazards: string[] = [];
+    original.forEach((instr, k) => {
+      for (const r of instr.exUses) {
+        const p = producer(original, k, r);
+        if (p >= 0 && k - p <= 2) hazards.push(`| I${p + 1} → I${k + 1} | ${r} | **${original[p].isLoad ? "MEM" : "EX"}**`);
+      }
+    });
+    expect(hazards).toHaveLength(4);
+    hazards.forEach((row) => expect(text).toContain(row));
+  });
+
+  it("B2: sumdiff returns square(a - b) + square(b) and preserves sp, ra, s0, s1", () => {
+    const [source] = codeBlocks(sample("ca-mlb-b2"));
+    for (const [a, b] of [[5, 2], [2, 5], [0, 0], [-3, 4], [7, -7], [100, 1]]) {
+      const stack = 0x7fff0000;
+      const result = run(source, { regs: { a0: a, a1: b, sp: stack, ra: RETURN_SENTINEL, s0: 31, s1: 41 } }, "sumdiff");
+      expect(result.reg("a0"), `sumdiff(${a}, ${b})`).toBe((a - b) * (a - b) + b * b);
+      expect([result.reg("sp"), result.reg("ra"), result.reg("s0"), result.reg("s1")]).toEqual([stack, RETURN_SENTINEL, 31, 41]);
+    }
+  });
+
+  it("B3: DM and 2-way LRU / FIFO tables with 2-word blocks", () => {
+    const text = sample("ca-mlb-b3");
+    const parts = [
+      { ways: 1, policy: "LRU" as const, part: text.split("**(1) Direct mapped**")[1].split("**(2a)")[0], hits: 2 },
+      { ways: 2, policy: "LRU" as const, part: text.split("**(2a) 2-way, LRU**")[1].split("**(2b)")[0], hits: 4 },
+      { ways: 2, policy: "FIFO" as const, part: text.split("**(2b) 2-way, FIFO**")[1], hits: 3 }
+    ];
+    for (const { ways, policy, part, hits } of parts) {
+      const expected = cacheTable(B3B_ADDRESSES, 8, ways, { addressBits: 8, words: 2, policy });
+      expect(expected.filter((row) => row.hit)).toHaveLength(hits);
+      const rows = part.split("\n").filter((line) => /^\| \d+ \| [01]{8} \|/.test(line)).map((line) => line.split("|").map((c) => c.trim()));
+      expect(rows, `${ways}-way ${policy}`).toHaveLength(B3B_ADDRESSES.length);
+      rows.forEach((cells, i) => {
+        expect(parseInt(cells[2], 2), `${policy} row ${i + 1}`).toBe(B3B_ADDRESSES[i]);
+        expect({ index: cells[3], tag: cells[4] }, `${ways}-way ${policy} row ${i + 1}`).toEqual({ index: expected[i].index, tag: expected[i].tag });
+        if (ways > 1) expect(Number(cells[5]), `${policy} way ${i + 1}`).toBe(expected[i].way);
+        expect(cells[cells.length - 2], `${policy} H/M ${i + 1}`).toBe(expected[i].hit ? "Hit" : "Miss");
+      });
+      expect(part).toContain(`HR = ${hits}/10`);
+    }
+  });
+
+  it("B4: the dependence lists match an analysis of the code", () => {
+    const text = sample("ca-mlb-b4");
+    const key = (i: Instr) => `${i.op} ${i.args.join(",")}`;
+    expect(parseProgram(codeBlocks(text)[0]).instrs.map(key)).toEqual(parseProgram(B4B_CODE.join("\n")).instrs.map(key));
+    const { raw, war, waw } = dependences(B4B_CODE);
+    const section = (from: string, to: string) => text.split(from)[1].split(to)[0].match(/I\d+ →\w+→ I\d+/g)!.sort();
+    expect(section("(2) **Data dependence", "(3)")).toEqual(raw.sort());
+    expect(section("(3) **Anti-dependence", "(4)")).toEqual(war.sort());
+    expect(section("(4) **Output dependence", "(5)")).toEqual(waw.sort());
+  });
+
+  it("B6: the reservation stations busy after each cycle", () => {
+    const cycleBlocks = sample("ca-mlb-b6").split(/\*\*After CC \d\*\*/).slice(1);
+    const busy = cycleBlocks.map((block) =>
+      block.split("\n").filter((line) => /^\| \w+\d \| yes \|/.test(line)).map((line) => line.split("|")[1].trim())
+    );
+    expect(busy).toEqual([["Load1"], ["Load1", "Add1"], ["Store1", "Add1"]]);
+    expect(cycleBlocks[2]).toMatch(/\| Store1 \| yes \| fsd \| Regs\[x6\] \| {2}\| {2}\| Add1 \| 40 \|/);
   });
 });
