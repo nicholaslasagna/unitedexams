@@ -11,6 +11,7 @@ import { databaseSystemsQuizSets } from "./quiz-databases";
 import { databaseExam1QuizSets } from "./db-exam1/practice-exam";
 import { databaseExam2QuizSets } from "./db-exam2";
 import { operatingSystemsQuizSets } from "./quiz-os";
+import { computerArchitectureMastersQuizSets } from "./ca-masters";
 
 const legacyQuizSets: QuizSet[] = [
   {
@@ -2154,6 +2155,8 @@ const legacyQuizSetsWithoutReplacedReviews = legacyQuizSets.filter(
 
 export const quizSets: QuizSet[] = [
   ...legacyQuizSetsWithoutReplacedReviews,
+  // Ahead of the older Computer Architecture reviews, so it leads that course's Exams tab.
+  ...computerArchitectureMastersQuizSets,
   ...testReviewQuizSetReplacements,
   ...computerArchitectureQuizSets,
   ...automataQuizSets,
