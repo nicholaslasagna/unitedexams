@@ -18,13 +18,38 @@ export function Tabs({ tabs, value, onChange, className }: TabsProps) {
       )}
     >
       <div className="inline-flex min-w-full gap-2 sm:flex sm:flex-wrap" role="tablist" aria-label="Sections">
-        {tabs.map((tab) => {
+        {tabs.map((tab, index) => {
           const active = tab.id === value;
           return (
             <button
               key={tab.id}
               type="button"
               role="tab"
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(event) => {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                let next: number;
+                switch (event.key) {
+                  case "ArrowLeft":
+                    next = (index + tabs.length - 1) % tabs.length;
+                    break;
+                  case "ArrowRight":
+                    next = (index + 1) % tabs.length;
+                    break;
+                  case "Home":
+                    next = 0;
+                    break;
+                  case "End":
+                    next = tabs.length - 1;
+                    break;
+                  default:
+                    return;
+                }
+                event.preventDefault();
+                const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                buttons?.[next]?.focus();
+                if (next !== index) onChange(tabs[next].id);
+              }}
               aria-selected={active}
               aria-controls={`panel-${tab.id}`}
               className={cn(
