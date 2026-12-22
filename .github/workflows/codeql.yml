@@ -38,6 +38,12 @@ jobs:
               const status = error?.status ?? 0;
               const message = String(error?.message ?? "");
 
+              // 404 "no analysis found" means enabled but never scanned; skipping on it kept the first scan from ever running.
+              if (/no analysis found/i.test(message)) {
+                core.setOutput("enabled", "true");
+                return;
+              }
+
               if (status === 403 || status === 404) {
                 core.notice(
                   "Skipping CodeQL upload because GitHub code scanning is not enabled or not available to this workflow. Enable code scanning in repository settings if you want SARIF results published."
