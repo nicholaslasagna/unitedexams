@@ -61,7 +61,6 @@ function normalise(source: string): string {
     .replace(/⊳/g, "▷")
     .replace(/⋊/g, "◁")
     .replace(/[×*]/g, "X")
-    .replace(/⋈/g, "⋈")
     .replace(/<=/g, "≤")
     .replace(/>=/g, "≥")
     .replace(/(!=|<>)/g, "≠")

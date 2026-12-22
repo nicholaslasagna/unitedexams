@@ -88,9 +88,7 @@ export function StudentExamAttemptPage({ examId }: { examId: string }) {
   const [documentVisible, setDocumentVisible] = useState(true);
   const lastCursorLeaveEventRef = useRef(0);
 
-  const examSessionIdRef = useRef(
-    `exam-session-${Math.random().toString(16).slice(2)}-${Date.now().toString(36)}`
-  );
+  const examSessionIdRef = useRef(`exam-session-${crypto.randomUUID()}`);
   const lastDevtoolsEventRef = useRef(0);
   /*
    * The countdown effect below runs with deps [stage, expiresAtIso], so any
