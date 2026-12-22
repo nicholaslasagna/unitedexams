@@ -16,6 +16,6 @@ export default defineConfig({
   },
   test: {
     include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["node_modules/**", ".next/**", ".open-next/**"]
+    exclude: ["node_modules/**", ".next/**", ".open-next/**", ".claude/**"]
   }
 });
